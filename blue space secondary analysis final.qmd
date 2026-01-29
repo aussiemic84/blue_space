@@ -1,0 +1,2020 @@
+---
+title: "blue space secondary analysis"
+format: html
+editor: visual
+---
+
+Load packages
+
+```{r}
+library(tidyverse)
+library(patchwork)
+library(broom)
+library(ggsignif)
+library(emmeans)
+library(performance)
+library(sandwich)
+library(lmtest)
+```
+
+Fetch data
+
+```{r}
+data <- read_csv("data.csv")
+```
+
+Select variables of interest
+
+```{r}
+data_selected <- data %>%
+  select(
+    Region,
+    M1_Q1,
+    M1_Q2_1:M1_Q2_12,
+    Any_Visits_14,
+    M2A_Q2,
+    M2A_Q6,
+    M2A_Q8A_1:M2A_Q8A_16,
+    M2A_Q8C,
+    M2A_Q9_a,
+    M2A_Q9_b,
+    M2A_Q9_c,
+    Wellbeing_lonely,
+    Wellbeing_satisfied,
+    Wellbeing_happy,
+    Wellbeing_worried,
+    Wellbeing_anxious
+  )
+```
+
+Rename variables
+
+```{r}
+data_renamed <- data_selected %>%
+  rename(
+    region = Region,
+    frequency_nature = M1_Q1,
+    urban_green = M1_Q2_1,
+    country_park = M1_Q2_2,
+    allotment = M1_Q2_3,
+    woodland = M1_Q2_4,
+    river_lake_canal = M1_Q2_5,
+    mountains = M1_Q2_6,
+    coast = M1_Q2_7,
+    nature_reserve = M1_Q2_8,
+    farm = M1_Q2_9,
+    no_visits = M1_Q2_10,
+    unknown_visits = M1_Q2_11,
+    pns_visits = M1_Q2_12,
+    visits_14days = Any_Visits_14,
+    destination = M2A_Q2,
+    distance = M2A_Q6,
+    eating_drinking = M2A_Q8A_1,
+    playing_with_children = M2A_Q8A_2,
+    walking = M2A_Q8A_3,
+    cycling_running = M2A_Q8A_4,
+    fishing = M2A_Q8A_5,
+    driving = M2A_Q8A_6,
+    horse_riding = M2A_Q8A_7,
+    shooting = M2A_Q8A_8,
+    sports = M2A_Q8A_9,
+    attraction = M2A_Q8A_10,
+    boating_swimming = M2A_Q8A_11,
+    wildlife = M2A_Q8A_12,
+    unknown_activity = M2A_Q8A_13,
+    pns_activity = M2A_Q8A_14,
+    cycling = M2A_Q8A_15,
+    running = M2A_Q8A_16,
+    activity_duration = M2A_Q8C,
+    physical_health = M2A_Q9_a,
+    mental_health = M2A_Q9_b,
+    socialising = M2A_Q9_c,
+    lonely = Wellbeing_lonely,
+    life_satisfaction = Wellbeing_satisfied,
+    happy = Wellbeing_happy,
+    worry = Wellbeing_worried,
+    anxiety = Wellbeing_anxious
+  )
+```
+
+Create nature_type variable
+
+```{r}
+data_renamed <- data_renamed %>%
+  mutate(
+    nature_type = case_when(
+      visits_14days == "No visits" ~ "No visits",
+      visits_14days %in% c("Prefer not to say", "Don't know", "Any visits") &
+        destination %in% c("River, lake or canal", "Beach / other coastline / sea") ~ "Blue Space",
+      visits_14days %in% c("Prefer not to say", "Don't know", "Any visits") &
+        destination %in% c(
+          "Urban green space (such as a park, field or playground)",
+          "Grounds of a historic property or country park",
+          "Allotment or community garden",
+          "Woodland or forest",
+          "Hill, mountain or moorland",
+          "Nature / wildlife reserve",
+          "Fields / farmland / countryside"
+        ) ~ "Green Space",
+      TRUE ~ NA_character_  # Character NA for unmatched cases
+    )
+  )
+```
+
+Create four level nature type variable with blue space split by coastal vs inland
+
+```{r}
+data_renamed <- data_renamed %>%
+  mutate(
+    nature_type_4_levels = case_when(
+      visits_14days == "No visits" ~ "No visits",
+      visits_14days %in% c("Prefer not to say", "Don't know", "Any visits") &
+        destination == "River, lake or canal" ~ "Inland Blue Space",
+      visits_14days %in% c("Prefer not to say", "Don't know", "Any visits") &
+        destination == "Beach / other coastline / sea" ~ "Coastal Blue Space",
+      visits_14days %in% c("Prefer not to say", "Don't know", "Any visits") &
+        destination %in% c(
+          "Urban green space (such as a park, field or playground)",
+          "Grounds of a historic property or country park",
+          "Allotment or community garden",
+          "Woodland or forest",
+          "Hill, mountain or moorland",
+          "Nature / wildlife reserve",
+          "Fields / farmland / countryside"
+        ) ~ "Green Space",
+      TRUE ~ NA_character_  # Character NA for unmatched cases
+    )
+  )
+```
+
+Mutate mental health and physical health variables
+
+```{r}
+data_renamed <- data_renamed %>%
+  mutate(
+    mental_health = case_when(
+      mental_health == "Strongly agree" ~ 5,
+      mental_health == "Agree" ~ 4,
+      mental_health == "Neither agree nor disagree" ~ 3,
+      mental_health == "Disagree" ~ 2,
+      mental_health == "Strongly disagree" ~ 1,
+      TRUE ~ NA_real_
+    ),
+    physical_health = case_when(
+      physical_health == "Strongly agree" ~ 5,
+      physical_health == "Agree" ~ 4,
+      physical_health == "Neither agree nor disagree" ~ 3,
+      physical_health == "Disagree" ~ 2,
+      physical_health == "Strongly disagree" ~ 1,
+      TRUE ~ NA_real_
+    )
+  )
+```
+
+Mutate loneliness variable
+
+```{r}
+data_renamed <- data_renamed %>%
+  mutate(
+    lonely = case_when(
+      lonely == "Don't know" ~ NA_real_,
+      lonely == "Never" ~ 1,
+      lonely == "Hardly ever" ~ 2,
+      lonely == "Occasionally" ~ 3,
+      lonely == "Sometimes" ~ 4,
+      lonely == "Often / always" ~ 5,
+      TRUE ~ NA_real_  # Catch-all for any other unexpected values
+    )
+  )
+```
+
+Mutate other psych variables
+
+```{r}
+data_renamed <- data_renamed %>%
+  mutate(across(
+    c(life_satisfaction, happy, worry, anxiety),
+    ~ case_when(
+      .x == "Prefer not to say" ~ NA_real_,
+      .x == "0 – Not at all" ~ 1,
+      .x == "1" ~ 2,
+      .x == "2" ~ 3,
+      .x == "3" ~ 4,
+      .x == "4" ~ 5,
+      .x == "5" ~ 6,
+      .x == "6" ~ 7,
+      .x == "7" ~ 8,
+      .x == "8" ~ 9,
+      .x == "9" ~ 10,
+      .x == "10 – Completely" ~ 11,
+      TRUE ~ NA_real_
+    )
+  ))
+```
+
+Mutate duration variable
+
+```{r}
+data_renamed <- data_renamed %>%
+  mutate(
+    activity_duration_num = case_when(
+      activity_duration %in% c("Prefer not to say", "Don't know") ~ NA_real_,
+      activity_duration == "Up to 30 minutes" ~ 1,
+      activity_duration == "Over 30 minutes and up to an hour" ~ 2,
+      activity_duration == "Over 1 hour and up to 2 hours" ~ 3,
+      activity_duration == "Over 2 hours and up to 3 hours" ~ 4,
+      activity_duration == "Over 3 hours and up to 5 hours" ~ 5,
+      activity_duration == "Over 5 hours" ~ 6,
+      TRUE ~ NA_real_  # Fallback in case of unexpected entries
+    )
+  )
+```
+
+Mutate distance variable
+
+```{r}
+data_renamed <- data_renamed %>%
+  mutate(
+    distance_num = case_when(
+      distance %in% c("Prefer not to say", "Don't know") ~ NA_real_,
+      distance == "Less than 1 mile" ~ 1,
+      distance == "1-2 miles" ~ 2,
+      distance == "3-10 miles" ~ 3,
+      distance == "11-50 miles" ~ 4,
+      distance == "More than 50 miles" ~ 5,
+      TRUE ~ NA_real_  # Catches any unexpected or mis-typed entries
+    )
+  )
+```
+
+Mutate activity variables
+
+```{r}
+yes_no_vars <- c(
+  "eating_drinking", "playing_with_children", "walking", "fishing",
+  "driving", "horse_riding", "shooting", "sports", "attraction",
+  "boating_swimming", "wildlife"
+)
+
+data_renamed <- data_renamed %>%
+  mutate(across(
+    all_of(yes_no_vars),
+    ~ case_when(
+      .x == "Yes" ~ 1,
+      .x == "No" ~ 0,
+      TRUE ~ NA_real_
+    )
+  ))
+
+data_renamed <- data_renamed %>%
+  mutate(
+    cycling_running = case_when(
+      cycling == "Yes" | running == "Yes" ~ 1,
+      cycling_running == "Yes" ~ 1,
+      cycling_running == "No" ~ 0,
+      TRUE ~ NA_real_
+    )
+  )
+```
+
+Run linear models on nature_type
+
+```{r}
+outcome_vars <- c("mental_health", "physical_health", "lonely",
+                  "life_satisfaction", "happy", "worry", "anxiety")
+
+outcome_vars <- c("mental_health", "physical_health", "lonely",
+                  "life_satisfaction", "happy", "worry", "anxiety")
+
+# Run ANOVAs and post-hocs
+posthoc_results <- outcome_vars %>%
+  set_names() %>%
+  map_dfr(function(var) {
+    
+    # Clean data
+    data_clean <- data_renamed %>%
+      select(all_of(var), nature_type) %>%
+      filter(!is.na(.data[[var]]), !is.na(nature_type))
+    
+    # Fit ANOVA
+    model <- lm(as.formula(paste(var, "~ nature_type")), data = data_clean)
+    
+    # Tukey post-hoc using emmeans
+    emmeans_res <- emmeans(model, ~ nature_type)
+    tukey_res <- pairs(emmeans_res, adjust = "tukey") %>%
+      summary(infer = TRUE) %>%
+      as.data.frame() %>%
+      mutate(outcome = var)
+    
+    return(tukey_res)
+    
+  }, .id = "variable_id")
+```
+
+Plot differences on mental health variable between blue and green space
+
+```{r}
+
+ # 1. Prepare data and explicitly set factor order
+data_clean_mh <- data_renamed %>%
+  filter(!is.na(mental_health), !is.na(nature_type)) %>%
+  mutate(nature_type = factor(nature_type, levels = c("Green Space", "Blue Space")))  # LEFT = Green, RIGHT = Blue
+
+# 2. Fit model
+conf_int_model_mh <- lm(mental_health ~ nature_type, data = data_clean_mh)
+emm_nature_type_mh <- emmeans(conf_int_model_mh, ~ nature_type)
+
+# 3. Extract tidy dataframe with CIs
+conf_int_data_mh <- tidy(emm_nature_type_mh, conf.int = TRUE)
+
+# 4. Pairwise comparisons for significance
+significant_pairs_mh <- pairs(emm_nature_type_mh, adjust = "tukey") %>%
+  tidy() %>%
+  filter(p.value < 0.05)
+
+# 5. Prepare significance annotations
+sig_annot_mh <- significant_pairs_mh %>%
+  mutate(
+    group1 = factor(sub(" - .*", "", contrast), levels = levels(data_clean_mh$nature_type)),
+    group2 = factor(sub(".* - ", "", contrast), levels = levels(data_clean_mh$nature_type)),
+    y = max(conf_int_data_mh$conf.high) + 0.2,
+    label = case_when(
+      p.value < 0.001 ~ "***",
+      p.value < 0.01  ~ "**",
+      p.value < 0.05  ~ "*"
+    )
+  ) %>%
+  filter(!is.na(group1) & !is.na(group2))
+
+# 6. Create plot without legend
+mental_health_plot <- ggplot(conf_int_data_mh, aes(x = nature_type, y = estimate)) +
+  geom_col(aes(fill = nature_type), width = 0.7, show.legend = FALSE) +
+  geom_errorbar(aes(ymin = conf.low, ymax = conf.high), width = 0.2) +
+  scale_fill_manual(
+    values = c("Green Space" = "forestgreen", "Blue Space" = "dodgerblue3")
+  ) +
+  labs(x = NULL, y = "Mental Health") +
+  theme_minimal(base_size = 14) +
+  theme(
+    axis.text.x = element_text(size = 12),
+    axis.ticks.x = element_blank()
+  ) +
+  geom_segment(data = sig_annot_mh,
+               aes(x = group1, xend = group2, y = y, yend = y),
+               inherit.aes = FALSE) +
+  geom_text(data = sig_annot_mh,
+            aes(x = group1, y = y + 0.05, label = label),
+            inherit.aes = FALSE,
+            position = position_nudge(x = 0.5))
+
+# 7. Display plot
+mental_health_plot
+
+
+```
+
+Plot differences on physical health variable between blue and green space
+
+```{r}
+# 1. Prepare data and explicitly set factor order
+data_clean_ph <- data_renamed %>%
+  filter(!is.na(physical_health), !is.na(nature_type)) %>%
+  mutate(nature_type = factor(nature_type, levels = c("Green Space", "Blue Space")))  # LEFT = Green, RIGHT = Blue
+
+# 2. Fit model
+conf_int_model_ph <- lm(physical_health ~ nature_type, data = data_clean_ph)
+emm_nature_type_ph <- emmeans(conf_int_model_ph, ~ nature_type)
+
+# 3. Extract tidy dataframe with CIs
+conf_int_data_ph <- tidy(emm_nature_type_ph, conf.int = TRUE)
+
+# 4. Pairwise comparisons for significance
+significant_pairs_ph <- pairs(emm_nature_type_ph, adjust = "tukey") %>%
+  tidy() %>%
+  filter(p.value < 0.05)
+
+# 5. Prepare significance annotations
+sig_annot_ph <- significant_pairs_ph %>%
+  mutate(
+    group1 = factor(sub(" - .*", "", contrast), levels = levels(data_clean_ph$nature_type)),
+    group2 = factor(sub(".* - ", "", contrast), levels = levels(data_clean_ph$nature_type)),
+    y = max(conf_int_data_ph$conf.high) + 0.2,
+    label = case_when(
+      p.value < 0.001 ~ "***",
+      p.value < 0.01  ~ "**",
+      p.value < 0.05  ~ "*"
+    )
+  ) %>%
+  filter(!is.na(group1) & !is.na(group2))
+
+# 6. Create plot without legend
+physical_health_plot <- ggplot(conf_int_data_ph, aes(x = nature_type, y = estimate)) +
+  geom_col(aes(fill = nature_type), width = 0.7, show.legend = FALSE) +
+  geom_errorbar(aes(ymin = conf.low, ymax = conf.high), width = 0.2) +
+  scale_fill_manual(
+    values = c("Green Space" = "forestgreen", "Blue Space" = "dodgerblue3")
+  ) +
+  labs(x = NULL, y = "Physical Health") +
+  theme_minimal(base_size = 14) +
+  theme(
+    axis.text.x = element_text(size = 12),
+    axis.ticks.x = element_blank()
+  ) +
+  geom_segment(data = sig_annot_ph,
+               aes(x = group1, xend = group2, y = y, yend = y),
+               inherit.aes = FALSE) +
+  geom_text(data = sig_annot_ph,
+            aes(x = group1, y = y + 0.05, label = label),
+            inherit.aes = FALSE,
+            position = position_nudge(x = 0.5))
+
+# 7. Display plot
+physical_health_plot
+
+```
+
+Comine mental and physical health plots
+
+```{r}
+mental_health_plot + physical_health_plot
+```
+
+Plot differences on life satisfaction variable between blue and green space, and no visits
+
+```{r}
+# ---- 1. Prepare data and factor levels ----
+desired_order <- c("No visits", "Green Space", "Blue Space")
+present_levels <- intersect(desired_order, unique(data_renamed$nature_type))
+
+data_clean_life_sat <- data_renamed %>%
+  filter(!is.na(life_satisfaction), !is.na(nature_type)) %>%
+  mutate(nature_type = factor(nature_type, levels = present_levels))
+
+# ---- 2. Fit model ----
+conf_int_model_life_sat <- lm(life_satisfaction ~ nature_type, data = data_clean_life_sat)
+emm_nature_type_life_sat <- emmeans(conf_int_model_life_sat, ~ nature_type)
+
+# ---- 3. Extract tidy data with CIs ----
+conf_int_data_life_sat <- tidy(emm_nature_type_life_sat, conf.int = TRUE) %>%
+  mutate(nature_type = factor(nature_type, levels = present_levels))
+
+# ---- 4. Pairwise comparisons ----
+significant_pairs_life_sat <- pairs(emm_nature_type_life_sat, adjust = "tukey") %>%
+  tidy() %>%
+  filter(adj.p.value < 0.05)
+
+# ---- 5. Prepare significance annotations with stacking ----
+sig_annot_life_sat <- significant_pairs_life_sat %>%
+  mutate(
+    group1 = factor(sub(" - .*", "", contrast), levels = present_levels),
+    group2 = factor(sub(".* - ", "", contrast), levels = present_levels),
+    x_min = pmin(as.numeric(group1), as.numeric(group2)),
+    x_max = pmax(as.numeric(group1), as.numeric(group2)),
+    label = case_when(
+      adj.p.value < 0.001 ~ "***",
+      adj.p.value < 0.01  ~ "**",
+      adj.p.value < 0.05  ~ "*"
+    )
+  ) %>%
+  arrange(x_min, x_max) %>%
+  mutate(
+    y_base = max(conf_int_data_life_sat$conf.high),
+    layer = row_number(),
+    y = y_base + 0.2 + (layer - 1) * 0.2
+  )
+
+# ---- 6. Create plot ----
+life_sat_plot <- ggplot(conf_int_data_life_sat, aes(x = nature_type, y = estimate)) +
+  geom_col(aes(fill = nature_type), width = 0.7, show.legend = FALSE) +
+  geom_errorbar(aes(ymin = conf.low, ymax = conf.high), width = 0.2) +
+  scale_fill_manual(
+    values = c("Green Space" = "forestgreen",
+               "Blue Space" = "dodgerblue3",
+               "No visits" = "grey60")
+  ) +
+  labs(x = NULL, y = "Life Satisfaction") +
+  theme_minimal(base_size = 14) +
+  theme(
+    axis.text.x = element_text(size = 12),
+    axis.ticks.x = element_blank()
+  ) +
+  # Significance lines
+  geom_segment(data = sig_annot_life_sat,
+             aes(x = x_min, xend = x_max, y = y, yend = y),
+             inherit.aes = FALSE) +
+  # Significance labels centered
+  geom_text(data = sig_annot_life_sat,
+          aes(x = (x_min + x_max)/2, y = y + 0.05, label = label),
+          inherit.aes = FALSE)
+
+# ---- 7. Display plot ----
+life_sat_plot
+```
+
+Plot differences on happiness variable between blue and green space, and no visits
+
+```{r}
+# ---- 1. Prepare data and factor levels ----
+desired_order <- c("No visits", "Green Space", "Blue Space")
+present_levels <- intersect(desired_order, unique(data_renamed$nature_type))
+
+data_clean_happy <- data_renamed %>%
+  filter(!is.na(happy), !is.na(nature_type)) %>%
+  mutate(nature_type = factor(nature_type, levels = present_levels))
+
+# ---- 2. Fit model ----
+conf_int_model_happy <- lm(happy ~ nature_type, data = data_clean_happy)
+emm_nature_type_happy <- emmeans(conf_int_model_happy, ~ nature_type)
+
+# ---- 3. Extract tidy data with CIs ----
+conf_int_data_happy <- tidy(emm_nature_type_happy, conf.int = TRUE) %>%
+  mutate(nature_type = factor(nature_type, levels = present_levels))
+
+# ---- 4. Pairwise comparisons ----
+significant_pairs_happy <- pairs(emm_nature_type_happy, adjust = "tukey") %>%
+  tidy() %>%
+  filter(adj.p.value < 0.05)
+
+# ---- 5. Prepare significance annotations with stacking ----
+sig_annot_happy <- significant_pairs_happy %>%
+  mutate(
+    group1 = factor(sub(" - .*", "", contrast), levels = present_levels),
+    group2 = factor(sub(".* - ", "", contrast), levels = present_levels),
+    x_min = pmin(as.numeric(group1), as.numeric(group2)),
+    x_max = pmax(as.numeric(group1), as.numeric(group2)),
+    label = case_when(
+      adj.p.value < 0.001 ~ "***",
+      adj.p.value < 0.01  ~ "**",
+      adj.p.value < 0.05  ~ "*"
+    )
+  ) %>%
+  arrange(x_min, x_max) %>%
+  mutate(
+    y_base = max(conf_int_data_happy$conf.high),
+    layer = row_number(),
+    y = y_base + 0.2 + (layer - 1) * 0.2
+  )
+
+# ---- 6. Create plot ----
+happy_plot <- ggplot(conf_int_data_happy, aes(x = nature_type, y = estimate)) +
+  geom_col(aes(fill = nature_type), width = 0.7, show.legend = FALSE) +
+  geom_errorbar(aes(ymin = conf.low, ymax = conf.high), width = 0.2) +
+  scale_fill_manual(
+    values = c("Green Space" = "forestgreen",
+               "Blue Space" = "dodgerblue3",
+               "No visits" = "grey60")
+  ) +
+  labs(x = NULL, y = "Happiness") +
+  theme_minimal(base_size = 14) +
+  theme(
+    axis.text.x = element_text(size = 12),
+    axis.ticks.x = element_blank()
+  ) +
+  # Significance lines
+  geom_segment(data = sig_annot_happy,
+             aes(x = x_min, xend = x_max, y = y, yend = y),
+             inherit.aes = FALSE) +
+  # Significance labels centered
+  geom_text(data = sig_annot_happy,
+          aes(x = (x_min + x_max)/2, y = y + 0.05, label = label),
+          inherit.aes = FALSE)
+
+# ---- 7. Display plot ----
+happy_plot
+
+```
+
+Combine Life Satisfaction and Happiness Plots
+
+```{r}
+life_sat_plot + happy_plot
+```
+
+Plot differences on loneliness variable between blue and green space, and no visits
+
+```{r}
+# ---- 1. Prepare data and factor levels ----
+desired_order <- c("No visits", "Green Space", "Blue Space")
+present_levels <- intersect(desired_order, unique(data_renamed$nature_type))
+
+data_clean_lonely <- data_renamed %>%
+  filter(!is.na(lonely), !is.na(nature_type)) %>%
+  mutate(nature_type = factor(nature_type, levels = present_levels))
+
+# ---- 2. Fit model ----
+conf_int_model_lonely <- lm(lonely ~ nature_type, data = data_clean_lonely)
+emm_nature_type_lonely <- emmeans(conf_int_model_lonely, ~ nature_type)
+
+# ---- 3. Extract tidy data with CIs ----
+conf_int_data_lonely <- tidy(emm_nature_type_lonely, conf.int = TRUE) %>%
+  mutate(nature_type = factor(nature_type, levels = present_levels))
+
+# ---- 4. Pairwise comparisons ----
+significant_pairs_lonely <- pairs(emm_nature_type_lonely, adjust = "tukey") %>%
+  tidy() %>%
+  filter(adj.p.value < 0.05)
+
+# ---- 5. Prepare significance annotations with stacking ----
+sig_annot_lonely <- significant_pairs_lonely %>%
+  mutate(
+    group1 = factor(sub(" - .*", "", contrast), levels = present_levels),
+    group2 = factor(sub(".* - ", "", contrast), levels = present_levels),
+    x_min = pmin(as.numeric(group1), as.numeric(group2)),
+    x_max = pmax(as.numeric(group1), as.numeric(group2)),
+    label = case_when(
+      adj.p.value < 0.001 ~ "***",
+      adj.p.value < 0.01  ~ "**",
+      adj.p.value < 0.05  ~ "*"
+    )
+  ) %>%
+  arrange(x_min, x_max) %>%
+  mutate(
+    y_base = max(conf_int_data_lonely$conf.high),
+    layer = row_number(),
+    y = y_base + 0.2 + (layer - 1) * 0.2
+  )
+
+# ---- 6. Create plot ----
+lonely_plot <- ggplot(conf_int_data_lonely, aes(x = nature_type, y = estimate)) +
+  geom_col(aes(fill = nature_type), width = 0.7, show.legend = FALSE) +
+  geom_errorbar(aes(ymin = conf.low, ymax = conf.high), width = 0.2) +
+  scale_fill_manual(
+    values = c("Green Space" = "forestgreen",
+               "Blue Space" = "dodgerblue3",
+               "No visits" = "grey60")
+  ) +
+  labs(x = NULL, y = "Loneliness") +
+  theme_minimal(base_size = 14) +
+  theme(
+    axis.text.x = element_text(size = 12),
+    axis.ticks.x = element_blank()
+  ) +
+  # Significance lines
+  geom_segment(data = sig_annot_lonely,
+             aes(x = x_min, xend = x_max, y = y, yend = y),
+             inherit.aes = FALSE) +
+  # Significance labels centered
+  geom_text(data = sig_annot_lonely,
+          aes(x = (x_min + x_max)/2, y = y + 0.05, label = label),
+          inherit.aes = FALSE)
+
+# ---- 7. Display plot ----
+lonely_plot
+
+```
+
+Plot differences on worry variable between blue and green space, and no visits
+
+```{r}
+# ---- 1. Prepare data and factor levels ----
+desired_order <- c("No visits", "Green Space", "Blue Space")
+present_levels <- intersect(desired_order, unique(data_renamed$nature_type))
+
+data_clean_worry <- data_renamed %>%
+  filter(!is.na(worry), !is.na(nature_type)) %>%
+  mutate(nature_type = factor(nature_type, levels = present_levels))
+
+# ---- 2. Fit model ----
+conf_int_model_worry <- lm(worry ~ nature_type, data = data_clean_worry)
+emm_nature_type_worry <- emmeans(conf_int_model_worry, ~ nature_type)
+
+# ---- 3. Extract tidy data with CIs ----
+conf_int_data_worry <- tidy(emm_nature_type_worry, conf.int = TRUE) %>%
+  mutate(nature_type = factor(nature_type, levels = present_levels))
+
+# ---- 4. Pairwise comparisons ----
+significant_pairs_worry <- pairs(emm_nature_type_worry, adjust = "tukey") %>%
+  tidy() %>%
+  filter(adj.p.value < 0.05)
+
+# ---- 5. Prepare significance annotations with stacking ----
+sig_annot_worry <- significant_pairs_worry %>%
+  mutate(
+    group1 = factor(sub(" - .*", "", contrast), levels = present_levels),
+    group2 = factor(sub(".* - ", "", contrast), levels = present_levels),
+    x_min = pmin(as.numeric(group1), as.numeric(group2)),
+    x_max = pmax(as.numeric(group1), as.numeric(group2)),
+    label = case_when(
+      adj.p.value < 0.001 ~ "***",
+      adj.p.value < 0.01  ~ "**",
+      adj.p.value < 0.05  ~ "*"
+    )
+  ) %>%
+  arrange(x_min, x_max) %>%
+  mutate(
+    y_base = max(conf_int_data_worry$conf.high),
+    layer = row_number(),
+    y = y_base + 0.2 + (layer - 1) * 0.2
+  )
+
+# ---- 6. Create plot ----
+worry_plot <- ggplot(conf_int_data_worry, aes(x = nature_type, y = estimate)) +
+  geom_col(aes(fill = nature_type), width = 0.7, show.legend = FALSE) +
+  geom_errorbar(aes(ymin = conf.low, ymax = conf.high), width = 0.2) +
+  scale_fill_manual(
+    values = c("Green Space" = "forestgreen",
+               "Blue Space" = "dodgerblue3",
+               "No visits" = "grey60")
+  ) +
+  labs(x = NULL, y = "Worry") +
+  theme_minimal(base_size = 14) +
+  theme(
+    axis.text.x = element_text(size = 12),
+    axis.ticks.x = element_blank()
+  ) +
+  # Significance lines
+  geom_segment(data = sig_annot_worry,
+             aes(x = x_min, xend = x_max, y = y, yend = y),
+             inherit.aes = FALSE) +
+  # Significance labels centered
+  geom_text(data = sig_annot_worry,
+          aes(x = (x_min + x_max)/2, y = y + 0.05, label = label),
+          inherit.aes = FALSE)
+
+# ---- 7. Display plot ----
+worry_plot
+
+```
+
+Plot differences on anxiety variable between blue and green space, and no visits
+
+```{r}
+# ---- 1. Prepare data and factor levels ----
+desired_order <- c("No visits", "Green Space", "Blue Space")
+present_levels <- intersect(desired_order, unique(data_renamed$nature_type))
+
+data_clean_anxiety <- data_renamed %>%
+  filter(!is.na(anxiety), !is.na(nature_type)) %>%
+  mutate(nature_type = factor(nature_type, levels = present_levels))
+
+# ---- 2. Fit model ----
+conf_int_model_anxiety <- lm(anxiety ~ nature_type, data = data_clean_anxiety)
+emm_nature_type_anxiety <- emmeans(conf_int_model_anxiety, ~ nature_type)
+
+# ---- 3. Extract tidy data with CIs ----
+conf_int_data_anxiety <- tidy(emm_nature_type_anxiety, conf.int = TRUE) %>%
+  mutate(nature_type = factor(nature_type, levels = present_levels))
+
+# ---- 4. Pairwise comparisons ----
+significant_pairs_anxiety <- pairs(emm_nature_type_anxiety, adjust = "tukey") %>%
+  tidy() %>%
+  filter(adj.p.value < 0.05)
+
+# ---- 5. Prepare significance annotations with stacking ----
+sig_annot_anxiety <- significant_pairs_anxiety %>%
+  mutate(
+    group1 = factor(sub(" - .*", "", contrast), levels = present_levels),
+    group2 = factor(sub(".* - ", "", contrast), levels = present_levels),
+    x_min = pmin(as.numeric(group1), as.numeric(group2)),
+    x_max = pmax(as.numeric(group1), as.numeric(group2)),
+    label = case_when(
+      adj.p.value < 0.001 ~ "***",
+      adj.p.value < 0.01  ~ "**",
+      adj.p.value < 0.05  ~ "*"
+    )
+  ) %>%
+  arrange(x_min, x_max) %>%
+  mutate(
+    y_base = max(conf_int_data_anxiety$conf.high),
+    layer = row_number(),
+    y = y_base + 0.2 + (layer - 1) * 0.2
+  )
+
+# ---- 6. Create plot ----
+anxiety_plot <- ggplot(conf_int_data_anxiety, aes(x = nature_type, y = estimate)) +
+  geom_col(aes(fill = nature_type), width = 0.7, show.legend = FALSE) +
+  geom_errorbar(aes(ymin = conf.low, ymax = conf.high), width = 0.2) +
+  scale_fill_manual(
+    values = c("Green Space" = "forestgreen",
+               "Blue Space" = "dodgerblue3",
+               "No visits" = "grey60")
+  ) +
+  labs(x = NULL, y = "Anxiety") +
+  theme_minimal(base_size = 14) +
+  theme(
+    axis.text.x = element_text(size = 12),
+    axis.ticks.x = element_blank()
+  ) +
+  # Significance lines
+  geom_segment(data = sig_annot_anxiety,
+             aes(x = x_min, xend = x_max, y = y, yend = y),
+             inherit.aes = FALSE) +
+  # Significance labels centered
+  geom_text(data = sig_annot_anxiety,
+          aes(x = (x_min + x_max)/2, y = y + 0.05, label = label),
+          inherit.aes = FALSE)
+
+# ---- 7. Display plot ----
+anxiety_plot
+
+```
+
+Regression model: Blue Space Activity type on mental health
+
+```{r}
+
+blue_space_data <- data_renamed %>%
+  filter(nature_type == "Blue Space") %>%
+  select(mental_health, life_satisfaction,happy,
+         eating_drinking, playing_with_children, walking, cycling_running, 
+         fishing, driving, horse_riding, shooting, 
+         sports, attraction, boating_swimming, wildlife)
+
+blue_space_data_clean <- blue_space_data %>%
+  drop_na()
+
+mental_health_model_blue <- lm(
+  mental_health ~ eating_drinking + playing_with_children + walking +
+    cycling_running + fishing + driving + horse_riding + shooting +
+    sports + attraction + boating_swimming + wildlife,
+  data = blue_space_data_clean
+)
+
+robust_results_mental_health_model_blue <- coeftest(
+  mental_health_model_blue,
+  vcov = vcovHC(mental_health_model_blue, type = "HC3")
+)
+
+robust_vcov_mental_health_model_blue <- vcovHC(mental_health_model_blue, type = "HC3")
+robust_coef_mental_health_model_blue <- coeftest(mental_health_model_blue, vcov = robust_vcov_mental_health_model_blue)
+robust_ci_mental_health_model_blue <- coefci(mental_health_model_blue, vcov. = robust_vcov_mental_health_model_blue)
+
+
+tidy(mental_health_model_blue)
+
+glance(mental_health_model_blue)
+
+robust_results_mental_health_model_blue
+
+robust_ci_mental_health_model_blue
+
+
+```
+
+Plot blue space activity effects on mental health
+
+```{r}
+mental_health_effects_blue <- data.frame(
+  term = rownames(robust_coef_mental_health_model_blue),
+  estimate = robust_coef_mental_health_model_blue[, "Estimate"],  # extract robust point estimates
+  conf.low = robust_ci_mental_health_model_blue[, "2.5 %"],       # lower CI
+  conf.high = robust_ci_mental_health_model_blue[, "97.5 %"]      # upper CI
+) %>%
+  filter(term != "(Intercept)") %>%
+  mutate(
+    term = fct_recode(term,
+    "Walking" = "walking",
+    "Watching Wildlife" = "wildlife",
+    "Cycling or Running" = "cycling_running",
+    "Eating or Drinking" = "eating_drinking",
+    "Fishing" = "fishing",
+    "Playing with Children" = "playing_with_children",
+    "Boating or Swimming" = "boating_swimming",
+    "Driving" = "driving",
+    "Visiting an Attraction" = "attraction",
+    "Sports" = "sports",
+    "Horse Riding" = "horse_riding",
+    "Shooting" = "shooting"
+  )) %>%
+  mutate(term = fct_reorder(term, estimate))
+  
+blue_mh_activity_plot <- ggplot(mental_health_effects_blue, aes(x = term, y = estimate)) +
+  geom_point(size = 3, color = "dodgerblue") +
+  geom_errorbar(aes(ymin = conf.low, ymax = conf.high), width = 0.2, color = "dodgerblue") +
+  geom_hline(yintercept = 0, linetype = "dashed", color = "gray50") +
+  coord_flip() +
+  labs(
+    x = "Activity",
+    y = "Estimated Effect on Mental Health (95% CI)"
+  ) +
+  theme_minimal(base_size = 13)
+
+blue_mh_activity_plot
+
+```
+
+Model diagnostics
+
+```{r}
+check_model(mental_health_model_blue)
+check_normality(mental_health_model_blue)
+check_heteroscedasticity(mental_health_model_blue)
+check_collinearity(mental_health_model_blue)
+check_outliers(mental_health_model_blue)
+```
+
+Regression model: Green Space Activity type on mental health
+
+```{r}
+green_space_data <- data_renamed %>%
+  filter(nature_type == "Green Space") %>%
+  select(mental_health, life_satisfaction,happy,
+         eating_drinking, playing_with_children, walking, cycling_running, 
+         fishing, driving, horse_riding, shooting, 
+         sports, attraction, boating_swimming, wildlife)
+
+green_space_data_clean <- green_space_data %>%
+  drop_na()
+
+mental_health_model_green <- lm(
+  mental_health ~ eating_drinking + playing_with_children + walking +
+    cycling_running + fishing + driving + horse_riding + shooting +
+    sports + attraction + boating_swimming + wildlife,
+  data = green_space_data_clean
+)
+
+robust_results_mental_health_model_green <- coeftest(
+  mental_health_model_green,
+  vcov = vcovHC(mental_health_model_green, type = "HC3")
+)
+
+robust_vcov_mental_health_model_green <- vcovHC(mental_health_model_green, type = "HC3")
+robust_coef_mental_health_model_green <- coeftest(mental_health_model_green, vcov = robust_vcov_mental_health_model_green)
+robust_ci_mental_health_model_green <- coefci(mental_health_model_green, vcov. = robust_vcov_mental_health_model_green)
+
+
+tidy(mental_health_model_green)
+
+glance(mental_health_model_green)
+
+robust_results_mental_health_model_green
+
+robust_ci_mental_health_model_green
+
+```
+
+Plot green space activity effects on mental health
+
+```{r}
+mental_health_effects_green <- data.frame(
+  term = rownames(robust_coef_mental_health_model_green),
+  estimate = robust_coef_mental_health_model_green[, "Estimate"],  # extract robust point estimates
+  conf.low = robust_ci_mental_health_model_green[, "2.5 %"],       # lower CI
+  conf.high = robust_ci_mental_health_model_green[, "97.5 %"]      # upper CI
+) %>%
+  filter(term != "(Intercept)") %>%
+  mutate(
+    term = fct_recode(term,
+    "Walking" = "walking",
+    "Watching Wildlife" = "wildlife",
+    "Cycling or Running" = "cycling_running",
+    "Eating or Drinking" = "eating_drinking",
+    "Fishing" = "fishing",
+    "Playing with Children" = "playing_with_children",
+    "Boating or Swimming" = "boating_swimming",
+    "Driving" = "driving",
+    "Visiting an Attraction" = "attraction",
+    "Sports" = "sports",
+    "Horse Riding" = "horse_riding",
+    "Shooting" = "shooting"
+  )) %>%
+  mutate(term = fct_reorder(term, estimate))
+  
+green_mh_activity_plot <- ggplot(mental_health_effects_green, aes(x = term, y = estimate)) +
+  geom_point(size = 3, color = "forestgreen") +
+  geom_errorbar(aes(ymin = conf.low, ymax = conf.high), width = 0.2, color = "forestgreen") +
+  geom_hline(yintercept = 0, linetype = "dashed", color = "gray50") +
+  coord_flip() +
+  labs(
+    x = "Activity",
+    y = "Estimated Effect on Mental Health (95% CI)"
+  ) +
+  theme_minimal(base_size = 13)
+
+green_mh_activity_plot
+
+```
+
+Model diagnostics
+
+```{r}
+check_model(mental_health_model_green)
+check_normality(mental_health_model_green)
+check_heteroscedasticity(mental_health_model_green)
+check_collinearity(mental_health_model_green)
+check_outliers(mental_health_model_green)
+```
+
+Regression model: Blue Space Activity type on physical health
+
+```{r}
+blue_space_data <- data_renamed %>%
+  filter(nature_type == "Blue Space") %>%
+  select(physical_health, life_satisfaction,happy,
+         eating_drinking, playing_with_children, walking, cycling_running, 
+         fishing, driving, horse_riding, shooting, 
+         sports, attraction, boating_swimming, wildlife)
+
+blue_space_data_clean <- blue_space_data %>%
+  drop_na()
+
+physical_health_model_blue <- lm(
+  physical_health ~ eating_drinking + playing_with_children + walking +
+    cycling_running + fishing + driving + horse_riding + shooting +
+    sports + attraction + boating_swimming + wildlife,
+  data = blue_space_data_clean
+)
+
+robust_results_physical_health_model_blue <- coeftest(
+  physical_health_model_blue,
+  vcov = vcovHC(physical_health_model_blue, type = "HC3")
+)
+
+robust_vcov_physical_health_model_blue <- vcovHC(physical_health_model_blue, type = "HC3")
+robust_coef_physical_health_model_blue <- coeftest(physical_health_model_blue, vcov = robust_vcov_physical_health_model_blue)
+robust_ci_physical_health_model_blue <- coefci(physical_health_model_blue, vcov. = robust_vcov_physical_health_model_blue)
+
+
+tidy(physical_health_model_blue)
+
+glance(physical_health_model_blue)
+
+robust_results_physical_health_model_blue
+
+robust_ci_physical_health_model_blue
+
+
+```
+
+Plot blue space activity effects on physical health
+
+```{r}
+physical_health_effects_blue <- data.frame(
+  term = rownames(robust_coef_physical_health_model_blue),
+  estimate = robust_coef_physical_health_model_blue[, "Estimate"],  # extract robust point estimates
+  conf.low = robust_ci_physical_health_model_blue[, "2.5 %"],       # lower CI
+  conf.high = robust_ci_physical_health_model_blue[, "97.5 %"]      # upper CI
+) %>%
+  filter(term != "(Intercept)") %>%
+  mutate(
+    term = fct_recode(term,
+    "Walking" = "walking",
+    "Watching Wildlife" = "wildlife",
+    "Cycling or Running" = "cycling_running",
+    "Eating or Drinking" = "eating_drinking",
+    "Fishing" = "fishing",
+    "Playing with Children" = "playing_with_children",
+    "Boating or Swimming" = "boating_swimming",
+    "Driving" = "driving",
+    "Visiting an Attraction" = "attraction",
+    "Sports" = "sports",
+    "Horse Riding" = "horse_riding",
+    "Shooting" = "shooting"
+  )) %>%
+  mutate(term = fct_reorder(term, estimate))
+  
+blue_ph_activity_plot <- ggplot(physical_health_effects_blue, aes(x = term, y = estimate)) +
+  geom_point(size = 3, color = "dodgerblue") +
+  geom_errorbar(aes(ymin = conf.low, ymax = conf.high), width = 0.2, color = "dodgerblue") +
+  geom_hline(yintercept = 0, linetype = "dashed", color = "gray50") +
+  coord_flip() +
+  labs(
+    x = "Activity",
+    y = "Estimated Effect on Physical Health (95% CI)"
+  ) +
+  theme_minimal(base_size = 13)
+
+blue_ph_activity_plot
+
+
+```
+
+Check model diagnostics
+
+```{r}
+check_model(physical_health_model_blue)
+check_normality(physical_health_model_blue)
+check_heteroscedasticity(physical_health_model_blue)
+check_collinearity(physical_health_model_blue)
+check_outliers(physical_health_model_blue)
+```
+
+Combine blue space activity plots
+
+```{r}
+blue_mh_activity_plot + blue_ph_activity_plot
+```
+
+Regression model: Green Space Activity type on physical health
+
+```{r}
+green_space_data <- data_renamed %>%
+  filter(nature_type == "Green Space") %>%
+  select(physical_health, life_satisfaction,happy,
+         eating_drinking, playing_with_children, walking, cycling_running, 
+         fishing, driving, horse_riding, shooting, 
+         sports, attraction, boating_swimming, wildlife)
+
+green_space_data_clean <- green_space_data %>%
+  drop_na()
+
+physical_health_model_green <- lm(
+  physical_health ~ eating_drinking + playing_with_children + walking +
+    cycling_running + fishing + driving + horse_riding + shooting +
+    sports + attraction + boating_swimming + wildlife,
+  data = green_space_data_clean
+)
+
+robust_results_physical_health_model_green <- coeftest(
+  physical_health_model_green,
+  vcov = vcovHC(physical_health_model_green, type = "HC3")
+)
+
+robust_vcov_physical_health_model_green <- vcovHC(physical_health_model_green, type = "HC3")
+robust_coef_physical_health_model_green <- coeftest(physical_health_model_green, vcov = robust_vcov_physical_health_model_green)
+robust_ci_physical_health_model_green <- coefci(physical_health_model_green, vcov. = robust_vcov_physical_health_model_green)
+
+
+tidy(physical_health_model_green)
+
+glance(physical_health_model_green)
+
+robust_results_physical_health_model_green
+
+robust_ci_physical_health_model_green
+
+
+```
+
+Plot green space activity effects on physical health
+
+```{r}
+physical_health_effects_green <- data.frame(
+  term = rownames(robust_coef_physical_health_model_green),
+  estimate = robust_coef_physical_health_model_green[, "Estimate"],  # extract robust point estimates
+  conf.low = robust_ci_physical_health_model_green[, "2.5 %"],       # lower CI
+  conf.high = robust_ci_physical_health_model_green[, "97.5 %"]      # upper CI
+) %>%
+  filter(term != "(Intercept)") %>%
+  mutate(
+    term = fct_recode(term,
+    "Walking" = "walking",
+    "Watching Wildlife" = "wildlife",
+    "Cycling or Running" = "cycling_running",
+    "Eating or Drinking" = "eating_drinking",
+    "Fishing" = "fishing",
+    "Playing with Children" = "playing_with_children",
+    "Boating or Swimming" = "boating_swimming",
+    "Driving" = "driving",
+    "Visiting an Attraction" = "attraction",
+    "Sports" = "sports",
+    "Horse Riding" = "horse_riding",
+    "Shooting" = "shooting"
+  )) %>%
+  mutate(term = fct_reorder(term, estimate))
+  
+green_ph_activity_plot <- ggplot(physical_health_effects_green, aes(x = term, y = estimate)) +
+  geom_point(size = 3, color = "forestgreen") +
+  geom_errorbar(aes(ymin = conf.low, ymax = conf.high), width = 0.2, color = "forestgreen") +
+  geom_hline(yintercept = 0, linetype = "dashed", color = "gray50") +
+  coord_flip() +
+  labs(
+    x = "Activity",
+    y = "Estimated Effect on Physical Health (95% CI)"
+  ) +
+  theme_minimal(base_size = 13)
+
+green_ph_activity_plot
+
+
+```
+
+Check model diagnostics
+
+```{r}
+check_model(physical_health_model_green)
+check_normality(physical_health_model_green)
+check_heteroscedasticity(physical_health_model_green)
+check_collinearity(physical_health_model_green)
+check_outliers(physical_health_model_green)
+```
+
+Combine green space activity plots
+
+```{r}
+green_mh_activity_plot + green_ph_activity_plot
+```
+
+Run linear models on nature_type (using 4 level nature type variable)
+
+```{r}
+outcome_vars <- c("mental_health", "physical_health", "lonely",
+                  "life_satisfaction", "happy", "worry", "anxiety")
+
+outcome_vars <- c("mental_health", "physical_health", "lonely",
+                  "life_satisfaction", "happy", "worry", "anxiety")
+
+# Run ANOVAs and post-hocs
+posthoc_results <- outcome_vars %>%
+  set_names() %>%
+  map_dfr(function(var) {
+    
+    # Clean data
+    data_clean <- data_renamed %>%
+      select(all_of(var), nature_type_4_levels) %>%
+      filter(!is.na(.data[[var]]), !is.na(nature_type_4_levels))
+    
+    # Fit ANOVA
+    model_4_levels <- lm(as.formula(paste(var, "~ nature_type_4_levels")), data = data_clean)
+    
+    # Tukey post-hoc using emmeans
+    emmeans_res <- emmeans(model_4_levels, ~ nature_type_4_levels)
+    tukey_res <- pairs(emmeans_res, adjust = "tukey") %>%
+      summary(infer = TRUE) %>%
+      as.data.frame() %>%
+      mutate(outcome = var)
+    
+    return(tukey_res)
+    
+  }, .id = "variable_id")
+```
+
+Plot differences on mental health variable between blue and green space (using 4 level nature type variable)
+
+```{r}
+# ---- 1. Prepare data and factor levels ----
+desired_order_4_levels <- c("Green Space", "Inland Blue Space", "Coastal Blue Space")
+present_levels_4_levels <- intersect(desired_order_4_levels, unique(data_renamed$nature_type_4_levels))
+
+data_clean_mh_4_levels <- data_renamed %>%
+  filter(!is.na(mental_health), !is.na(nature_type_4_levels)) %>%
+  mutate(nature_type_4_levels = factor(nature_type_4_levels, levels = present_levels_4_levels))
+
+
+# ---- 2. Fit model ----
+conf_int_model_mh_4_levels <- lm(mental_health ~ nature_type_4_levels, data = data_clean_mh_4_levels)
+emm_nature_type_mh_4_levels <- emmeans(conf_int_model_mh_4_levels, ~ nature_type_4_levels)
+
+# ---- 3. Extract tidy data with CIs ----
+conf_int_data_mh_4_levels <- tidy(emm_nature_type_mh_4_levels, conf.int = TRUE) %>%
+  mutate(nature_type_4_levels = factor(nature_type_4_levels, levels = present_levels_4_levels))
+
+# ---- 4. Pairwise comparisons ----
+significant_pairs_mh_4_levels <- pairs(emm_nature_type_mh_4_levels, adjust = "tukey") %>%
+  tidy() %>%
+  filter(adj.p.value < 0.05)
+
+# ---- 5. Prepare significance annotations with stacking ----
+sig_annot_mh_4_levels <- significant_pairs_mh_4_levels %>%
+  mutate(
+    group1 = factor(sub(" - .*", "", contrast), levels = present_levels_4_levels),
+    group2 = factor(sub(".* - ", "", contrast), levels = present_levels_4_levels),
+    x_min = pmin(as.numeric(group1), as.numeric(group2)),
+    x_max = pmax(as.numeric(group1), as.numeric(group2)),
+    label = case_when(
+      adj.p.value < 0.001 ~ "***",
+      adj.p.value < 0.01  ~ "**",
+      adj.p.value < 0.05  ~ "*"
+    )
+  ) %>%
+  arrange(x_min, x_max) %>%
+  mutate(
+    y_base = max(conf_int_data_mh_4_levels$conf.high),
+    layer = row_number(),
+    y = y_base + 0.2 + (layer - 1) * 0.2
+  )
+
+# ---- 6. Create plot ----
+mh_4_levels_plot <- ggplot(conf_int_data_mh_4_levels, aes(x = nature_type_4_levels, y = estimate)) +
+  geom_col(aes(fill = nature_type_4_levels,), width = 0.7, show.legend = FALSE) +
+  geom_errorbar(aes(ymin = conf.low, ymax = conf.high), width = 0.2) +
+  scale_fill_manual(
+    values = c("Green Space" = "forestgreen",
+               "Inland Blue Space" = "#9bedff",
+               "Coastal Blue Space" = "#00008B")
+  ) +
+  labs(x = NULL, y = "Mental Health") +
+  theme_minimal(base_size = 14) +
+  theme(
+    axis.text.x = element_text(size = 12),
+    axis.ticks.x = element_blank()
+  ) +
+  # Significance lines
+  geom_segment(data = sig_annot_mh_4_levels,
+             aes(x = x_min, xend = x_max, y = y, yend = y),
+             inherit.aes = FALSE) +
+  # Significance labels centered
+  geom_text(data = sig_annot_mh_4_levels,
+          aes(x = (x_min + x_max)/2, y = y + 0.05, label = label),
+          inherit.aes = FALSE)
+
+mh_4_levels_plot
+
+anova_conf_int_model_mh_4_levels <- anova(conf_int_model_mh_4_levels)
+anova_conf_int_model_mh_4_levels
+
+```
+
+Plot differences on physical health variable between blue and green space (using 4 level nature type variable)
+
+```{r}
+# ---- 1. Prepare data and factor levels ----
+desired_order_4_levels <- c("Green Space", "Inland Blue Space", "Coastal Blue Space")
+present_levels_4_levels <- intersect(desired_order_4_levels, unique(data_renamed$nature_type_4_levels))
+
+data_clean_ph_4_levels <- data_renamed %>%
+  filter(!is.na(physical_health), !is.na(nature_type_4_levels)) %>%
+  mutate(nature_type_4_levels = factor(nature_type_4_levels, levels = present_levels_4_levels))
+
+
+# ---- 2. Fit model ----
+conf_int_model_ph_4_levels <- lm(physical_health ~ nature_type_4_levels, data = data_clean_ph_4_levels)
+emm_nature_type_ph_4_levels <- emmeans(conf_int_model_ph_4_levels, ~ nature_type_4_levels)
+
+# ---- 3. Extract tidy data with CIs ----
+conf_int_data_ph_4_levels <- tidy(emm_nature_type_ph_4_levels, conf.int = TRUE) %>%
+  mutate(nature_type_4_levels = factor(nature_type_4_levels, levels = present_levels_4_levels))
+
+# ---- 4. Pairwise comparisons ----
+significant_pairs_ph_4_levels <- pairs(emm_nature_type_ph_4_levels, adjust = "tukey") %>%
+  tidy() %>%
+  filter(adj.p.value < 0.05)
+
+# ---- 5. Prepare significance annotations with stacking ----
+sig_annot_ph_4_levels <- significant_pairs_ph_4_levels %>%
+  mutate(
+    group1 = factor(sub(" - .*", "", contrast), levels = present_levels_4_levels),
+    group2 = factor(sub(".* - ", "", contrast), levels = present_levels_4_levels),
+    x_min = pmin(as.numeric(group1), as.numeric(group2)),
+    x_max = pmax(as.numeric(group1), as.numeric(group2)),
+    label = case_when(
+      adj.p.value < 0.001 ~ "***",
+      adj.p.value < 0.01  ~ "**",
+      adj.p.value < 0.05  ~ "*"
+    )
+  ) %>%
+  arrange(x_min, x_max) %>%
+  mutate(
+    y_base = max(conf_int_data_ph_4_levels$conf.high),
+    layer = row_number(),
+    y = y_base + 0.2 + (layer - 1) * 0.2
+  )
+
+# ---- 6. Create plot ----
+ph_4_levels_plot <- ggplot(conf_int_data_ph_4_levels, aes(x = nature_type_4_levels, y = estimate)) +
+  geom_col(aes(fill = nature_type_4_levels,), width = 0.7, show.legend = FALSE) +
+  geom_errorbar(aes(ymin = conf.low, ymax = conf.high), width = 0.2) +
+  scale_fill_manual(
+    values = c("Green Space" = "forestgreen",
+               "Inland Blue Space" = "#9bedff",
+               "Coastal Blue Space" = "#00008B")
+  ) +
+  labs(x = NULL, y = "Physical Health") +
+  theme_minimal(base_size = 14) +
+  theme(
+    axis.text.x = element_text(size = 12),
+    axis.ticks.x = element_blank()
+  ) +
+  # Significance lines
+  geom_segment(data = sig_annot_ph_4_levels,
+             aes(x = x_min, xend = x_max, y = y, yend = y),
+             inherit.aes = FALSE) +
+  # Significance labels centered
+  geom_text(data = sig_annot_ph_4_levels,
+          aes(x = (x_min + x_max)/2, y = y + 0.05, label = label),
+          inherit.aes = FALSE)
+
+ph_4_levels_plot
+
+anova_conf_int_model_ph_4_levels <- anova(conf_int_model_ph_4_levels)
+anova_conf_int_model_ph_4_levels
+
+all_pairs_ph_4_levels <- pairs(emm_nature_type_ph_4_levels, adjust = "tukey") %>% 
+  tidy()
+all_pairs_ph_4_levels
+```
+
+Combine 4 levels plots
+
+```{r}
+mh_4_levels_plot + ph_4_levels_plot
+```
+
+Plot differences on life satisfaction variable between blue and green space (using 4 level nature type variable)
+
+```{r}
+# ---- 1. Prepare data and factor levels ----
+desired_order_life_sat_4_levels <- c("No visits", "Green Space", "Inland Blue Space", "Coastal Blue Space")
+present_levels_life_sat_4_levels <- intersect(desired_order_life_sat_4_levels, unique(data_renamed$nature_type_4_levels))
+
+data_clean_life_sat_4_levels <- data_renamed %>%
+  filter(!is.na(life_satisfaction), !is.na(nature_type_4_levels)) %>%
+  mutate(nature_type_4_levels = factor(nature_type_4_levels, levels = present_levels_life_sat_4_levels))
+
+# ---- 2. Fit model ----
+conf_int_model_life_sat_4_levels <- lm(life_satisfaction ~ nature_type_4_levels, data = data_clean_life_sat_4_levels)
+emm_nature_type_life_sat_4_levels <- emmeans(conf_int_model_life_sat_4_levels, ~ nature_type_4_levels)
+
+# ---- 3. Extract tidy data with CIs ----
+conf_int_data_life_sat_4_levels <- tidy(emm_nature_type_life_sat_4_levels, conf.int = TRUE) %>%
+  mutate(nature_type_4_levels = factor(nature_type_4_levels, levels = present_levels_life_sat_4_levels))
+
+
+# ---- 4. Pairwise comparisons ----
+significant_pairs_life_sat_4_levels <- pairs(emm_nature_type_life_sat_4_levels, adjust = "tukey") %>%
+  tidy() %>%
+  filter(adj.p.value < 0.05)
+
+# ---- 5. Prepare significance annotations with stacking ----
+sig_annot_life_sat_4_levels <- significant_pairs_life_sat_4_levels %>%
+  mutate(
+    group1 = factor(sub(" - .*", "", contrast), levels = present_levels_life_sat_4_levels),
+    group2 = factor(sub(".* - ", "", contrast), levels = present_levels_life_sat_4_levels),
+    x_min = pmin(as.numeric(group1), as.numeric(group2)),
+    x_max = pmax(as.numeric(group1), as.numeric(group2)),
+    label = case_when(
+      adj.p.value < 0.001 ~ "***",
+      adj.p.value < 0.01  ~ "**",
+      adj.p.value < 0.05  ~ "*"
+    )
+  ) %>%
+  arrange(x_min, x_max) %>%
+  mutate(
+    y_base = max(conf_int_data_life_sat_4_levels$conf.high),
+    layer = row_number(),
+    y = y_base + 0.2 + (layer - 1) * 0.2
+  )
+
+# ---- 6. Create plot ----
+life_sat_plot_4_levels <- ggplot(conf_int_data_life_sat_4_levels, aes(x = nature_type_4_levels, y = estimate)) +
+  geom_col(aes(fill = nature_type_4_levels), width = 0.7, show.legend = FALSE) +
+  geom_errorbar(aes(ymin = conf.low, ymax = conf.high), width = 0.2) +
+  scale_fill_manual(
+    values = c("Green Space" = "forestgreen",
+               "Inland Blue Space" = "#9bedff",
+               "Coastal Blue Space" = "#00008B",
+               "No visits" = "grey60")
+  ) +
+  labs(x = NULL, y = "Life Satisfaction") +
+  theme_minimal(base_size = 14) +
+  theme(
+    axis.text.x = element_text(size = 12),
+    axis.ticks.x = element_blank()
+  ) +
+  # Significance lines
+  geom_segment(data = sig_annot_life_sat_4_levels,
+             aes(x = x_min, xend = x_max, y = y, yend = y),
+             inherit.aes = FALSE) +
+  # Significance labels centered
+  geom_text(data = sig_annot_life_sat_4_levels,
+          aes(x = (x_min + x_max)/2, y = y + 0.05, label = label),
+          inherit.aes = FALSE)
+
+# ---- 7. Display plot ----
+life_sat_plot_4_levels
+
+anova_conf_int_model_life_sat_4_levels <- anova(conf_int_model_life_sat_4_levels)
+anova_conf_int_model_life_sat_4_levels
+
+all_pairs_life_sat_4_levels <- pairs(emm_nature_type_life_sat_4_levels, adjust = "tukey") %>% 
+  tidy()
+all_pairs_life_sat_4_levels
+```
+
+Plot differences on happiness variable between blue and green space (using 4 level nature type variable)
+
+```{r}
+# ---- 1. Prepare data and factor levels ----
+desired_order_happy_4_levels <- c("No visits", "Green Space", "Inland Blue Space", "Coastal Blue Space")
+present_levels_happy_4_levels <- intersect(desired_order_happy_4_levels, unique(data_renamed$nature_type_4_levels))
+
+data_clean_happy_4_levels <- data_renamed %>%
+  filter(!is.na(happy), !is.na(nature_type_4_levels)) %>%
+  mutate(nature_type_4_levels = factor(nature_type_4_levels, levels = present_levels_happy_4_levels))
+
+# ---- 2. Fit model ----
+conf_int_model_happy_4_levels <- lm(happy ~ nature_type_4_levels, data = data_clean_happy_4_levels)
+emm_nature_type_happy_4_levels <- emmeans(conf_int_model_happy_4_levels, ~ nature_type_4_levels)
+
+# ---- 3. Extract tidy data with CIs ----
+conf_int_data_happy_4_levels <- tidy(emm_nature_type_happy_4_levels, conf.int = TRUE) %>%
+  mutate(nature_type_4_levels = factor(nature_type_4_levels, levels = present_levels_happy_4_levels))
+
+
+# ---- 4. Pairwise comparisons ----
+significant_pairs_happy_4_levels <- pairs(emm_nature_type_happy_4_levels, adjust = "tukey") %>%
+  tidy() %>%
+  filter(adj.p.value < 0.05)
+
+# ---- 5. Prepare significance annotations with stacking ----
+sig_annot_happy_4_levels <- significant_pairs_happy_4_levels %>%
+  mutate(
+    group1 = factor(sub(" - .*", "", contrast), levels = present_levels_happy_4_levels),
+    group2 = factor(sub(".* - ", "", contrast), levels = present_levels_happy_4_levels),
+    x_min = pmin(as.numeric(group1), as.numeric(group2)),
+    x_max = pmax(as.numeric(group1), as.numeric(group2)),
+    label = case_when(
+      adj.p.value < 0.001 ~ "***",
+      adj.p.value < 0.01  ~ "**",
+      adj.p.value < 0.05  ~ "*"
+    )
+  ) %>%
+  arrange(x_min, x_max) %>%
+  mutate(
+    y_base = max(conf_int_data_happy_4_levels$conf.high),
+    layer = row_number(),
+    y = y_base + 0.2 + (layer - 1) * 0.2
+  )
+
+# ---- 6. Create plot ----
+happy_plot_4_levels <- ggplot(conf_int_data_happy_4_levels, aes(x = nature_type_4_levels, y = estimate)) +
+  geom_col(aes(fill = nature_type_4_levels), width = 0.7, show.legend = FALSE) +
+  geom_errorbar(aes(ymin = conf.low, ymax = conf.high), width = 0.2) +
+  scale_fill_manual(
+    values = c("Green Space" = "forestgreen",
+               "Inland Blue Space" = "#9bedff",
+               "Coastal Blue Space" = "#00008B",
+               "No visits" = "grey60")
+  ) +
+  labs(x = NULL, y = "Happiness") +
+  theme_minimal(base_size = 14) +
+  theme(
+    axis.text.x = element_text(size = 12),
+    axis.ticks.x = element_blank()
+  ) +
+  # Significance lines
+  geom_segment(data = sig_annot_happy_4_levels,
+             aes(x = x_min, xend = x_max, y = y, yend = y),
+             inherit.aes = FALSE) +
+  # Significance labels centered
+  geom_text(data = sig_annot_happy_4_levels,
+          aes(x = (x_min + x_max)/2, y = y + 0.05, label = label),
+          inherit.aes = FALSE)
+
+# ---- 7. Display plot ----
+happy_plot_4_levels
+
+anova_conf_int_model_happy_4_levels <- anova(conf_int_model_happy_4_levels)
+anova_conf_int_model_happy_4_levels
+
+all_pairs_happy_4_levels <- pairs(emm_nature_type_happy_4_levels, adjust = "tukey") %>% 
+  tidy()
+all_pairs_happy_4_levels
+
+```
+
+Plot differences on loneliness variable between blue and green space (using 4 level nature type variable)
+
+```{r}
+# ---- 1. Prepare data and factor levels ----
+desired_order_lonely_4_levels <- c("No visits", "Green Space", "Inland Blue Space", "Coastal Blue Space")
+present_levels_lonely_4_levels <- intersect(desired_order_lonely_4_levels, unique(data_renamed$nature_type_4_levels))
+
+data_clean_lonely_4_levels <- data_renamed %>%
+  filter(!is.na(lonely), !is.na(nature_type_4_levels)) %>%
+  mutate(nature_type_4_levels = factor(nature_type_4_levels, levels = present_levels_lonely_4_levels))
+
+# ---- 2. Fit model ----
+conf_int_model_lonely_4_levels <- lm(lonely ~ nature_type_4_levels, data = data_clean_lonely_4_levels)
+emm_nature_type_lonely_4_levels <- emmeans(conf_int_model_lonely_4_levels, ~ nature_type_4_levels)
+
+# ---- 3. Extract tidy data with CIs ----
+conf_int_data_lonely_4_levels <- tidy(emm_nature_type_lonely_4_levels, conf.int = TRUE) %>%
+  mutate(nature_type_4_levels = factor(nature_type_4_levels, levels = present_levels_lonely_4_levels))
+
+
+# ---- 4. Pairwise comparisons ----
+significant_pairs_lonely_4_levels <- pairs(emm_nature_type_lonely_4_levels, adjust = "tukey") %>%
+  tidy() %>%
+  filter(adj.p.value < 0.05)
+
+# ---- 5. Prepare significance annotations with stacking ----
+sig_annot_lonely_4_levels <- significant_pairs_lonely_4_levels %>%
+  mutate(
+    group1 = factor(sub(" - .*", "", contrast), levels = present_levels_lonely_4_levels),
+    group2 = factor(sub(".* - ", "", contrast), levels = present_levels_lonely_4_levels),
+    x_min = pmin(as.numeric(group1), as.numeric(group2)),
+    x_max = pmax(as.numeric(group1), as.numeric(group2)),
+    label = case_when(
+      adj.p.value < 0.001 ~ "***",
+      adj.p.value < 0.01  ~ "**",
+      adj.p.value < 0.05  ~ "*"
+    )
+  ) %>%
+  arrange(x_min, x_max) %>%
+  mutate(
+    y_base = max(conf_int_data_lonely_4_levels$conf.high),
+    layer = row_number(),
+    y = y_base + 0.2 + (layer - 1) * 0.2
+  )
+
+# ---- 6. Create plot ----
+lonely_plot_4_levels <- ggplot(conf_int_data_lonely_4_levels, aes(x = nature_type_4_levels, y = estimate)) +
+  geom_col(aes(fill = nature_type_4_levels), width = 0.7, show.legend = FALSE) +
+  geom_errorbar(aes(ymin = conf.low, ymax = conf.high), width = 0.2) +
+  scale_fill_manual(
+    values = c("Green Space" = "forestgreen",
+               "Inland Blue Space" = "#9bedff",
+               "Coastal Blue Space" = "#00008B",
+               "No visits" = "grey60")
+  ) +
+  labs(x = NULL, y = "Loneliness") +
+  theme_minimal(base_size = 14) +
+  theme(
+    axis.text.x = element_text(size = 12),
+    axis.ticks.x = element_blank()
+  ) +
+  # Significance lines
+  geom_segment(data = sig_annot_lonely_4_levels,
+             aes(x = x_min, xend = x_max, y = y, yend = y),
+             inherit.aes = FALSE) +
+  # Significance labels centered
+  geom_text(data = sig_annot_lonely_4_levels,
+          aes(x = (x_min + x_max)/2, y = y + 0.05, label = label),
+          inherit.aes = FALSE)
+
+# ---- 7. Display plot ----
+lonely_plot_4_levels
+
+anova_conf_int_model_lonely_4_levels <- anova(conf_int_model_lonely_4_levels)
+anova_conf_int_model_lonely_4_levels
+
+all_pairs_lonely_4_levels <- pairs(emm_nature_type_lonely_4_levels, adjust = "tukey") %>% 
+  tidy()
+all_pairs_lonely_4_levels
+
+```
+
+Plot differences on worry variable between blue and green space (using 4 level nature type variable)
+
+```{r}
+# ---- 1. Prepare data and factor levels ----
+desired_order_worry_4_levels <- c("No visits", "Green Space", "Inland Blue Space", "Coastal Blue Space")
+present_levels_worry_4_levels <- intersect(desired_order_worry_4_levels, unique(data_renamed$nature_type_4_levels))
+
+data_clean_worry_4_levels <- data_renamed %>%
+  filter(!is.na(worry), !is.na(nature_type_4_levels)) %>%
+  mutate(nature_type_4_levels = factor(nature_type_4_levels, levels = present_levels_worry_4_levels))
+
+# ---- 2. Fit model ----
+conf_int_model_worry_4_levels <- lm(worry ~ nature_type_4_levels, data = data_clean_worry_4_levels)
+emm_nature_type_worry_4_levels <- emmeans(conf_int_model_worry_4_levels, ~ nature_type_4_levels)
+
+# ---- 3. Extract tidy data with CIs ----
+conf_int_data_worry_4_levels <- tidy(emm_nature_type_worry_4_levels, conf.int = TRUE) %>%
+  mutate(nature_type_4_levels = factor(nature_type_4_levels, levels = present_levels_worry_4_levels))
+
+
+# ---- 4. Pairwise comparisons ----
+significant_pairs_worry_4_levels <- pairs(emm_nature_type_worry_4_levels, adjust = "tukey") %>%
+  tidy() %>%
+  filter(adj.p.value < 0.05)
+
+# ---- 5. Prepare significance annotations with stacking ----
+sig_annot_worry_4_levels <- significant_pairs_worry_4_levels %>%
+  mutate(
+    group1 = factor(sub(" - .*", "", contrast), levels = present_levels_worry_4_levels),
+    group2 = factor(sub(".* - ", "", contrast), levels = present_levels_worry_4_levels),
+    x_min = pmin(as.numeric(group1), as.numeric(group2)),
+    x_max = pmax(as.numeric(group1), as.numeric(group2)),
+    label = case_when(
+      adj.p.value < 0.001 ~ "***",
+      adj.p.value < 0.01  ~ "**",
+      adj.p.value < 0.05  ~ "*"
+    )
+  ) %>%
+  arrange(x_min, x_max) %>%
+  mutate(
+    y_base = max(conf_int_data_worry_4_levels$conf.high),
+    layer = row_number(),
+    y = y_base + 0.2 + (layer - 1) * 0.2
+  )
+
+# ---- 6. Create plot ----
+worry_plot_4_levels <- ggplot(conf_int_data_worry_4_levels, aes(x = nature_type_4_levels, y = estimate)) +
+  geom_col(aes(fill = nature_type_4_levels), width = 0.7, show.legend = FALSE) +
+  geom_errorbar(aes(ymin = conf.low, ymax = conf.high), width = 0.2) +
+  scale_fill_manual(
+    values = c("Green Space" = "forestgreen",
+               "Inland Blue Space" = "#9bedff",
+               "Coastal Blue Space" = "#00008B",
+               "No visits" = "grey60")
+  ) +
+  labs(x = NULL, y = "Worry") +
+  theme_minimal(base_size = 14) +
+  theme(
+    axis.text.x = element_text(size = 12),
+    axis.ticks.x = element_blank()
+  ) +
+  # Significance lines
+  geom_segment(data = sig_annot_worry_4_levels,
+             aes(x = x_min, xend = x_max, y = y, yend = y),
+             inherit.aes = FALSE) +
+  # Significance labels centered
+  geom_text(data = sig_annot_worry_4_levels,
+          aes(x = (x_min + x_max)/2, y = y + 0.05, label = label),
+          inherit.aes = FALSE)
+
+# ---- 7. Display plot ----
+worry_plot_4_levels
+
+anova_conf_int_model_worry_4_levels <- anova(conf_int_model_worry_4_levels)
+anova_conf_int_model_worry_4_levels
+
+all_pairs_worry_4_levels <- pairs(emm_nature_type_worry_4_levels, adjust = "tukey") %>% 
+  tidy()
+all_pairs_worry_4_levels
+```
+
+Plot differences on anxiety variable between blue and green space (using 4 level nature type variable)
+
+```{r}
+# ---- 1. Prepare data and factor levels ----
+desired_order_anxiety_4_levels <- c("No visits", "Green Space", "Inland Blue Space", "Coastal Blue Space")
+present_levels_anxiety_4_levels <- intersect(desired_order_anxiety_4_levels, unique(data_renamed$nature_type_4_levels))
+
+data_clean_anxiety_4_levels <- data_renamed %>%
+  filter(!is.na(anxiety), !is.na(nature_type_4_levels)) %>%
+  mutate(nature_type_4_levels = factor(nature_type_4_levels, levels = present_levels_anxiety_4_levels))
+
+# ---- 2. Fit model ----
+conf_int_model_anxiety_4_levels <- lm(anxiety ~ nature_type_4_levels, data = data_clean_anxiety_4_levels)
+emm_nature_type_anxiety_4_levels <- emmeans(conf_int_model_anxiety_4_levels, ~ nature_type_4_levels)
+
+# ---- 3. Extract tidy data with CIs ----
+conf_int_data_anxiety_4_levels <- tidy(emm_nature_type_anxiety_4_levels, conf.int = TRUE) %>%
+  mutate(nature_type_4_levels = factor(nature_type_4_levels, levels = present_levels_anxiety_4_levels))
+
+
+# ---- 4. Pairwise comparisons ----
+significant_pairs_anxiety_4_levels <- pairs(emm_nature_type_anxiety_4_levels, adjust = "tukey") %>%
+  tidy() %>%
+  filter(adj.p.value < 0.05)
+
+# ---- 5. Prepare significance annotations with stacking ----
+sig_annot_anxiety_4_levels <- significant_pairs_anxiety_4_levels %>%
+  mutate(
+    group1 = factor(sub(" - .*", "", contrast), levels = present_levels_anxiety_4_levels),
+    group2 = factor(sub(".* - ", "", contrast), levels = present_levels_anxiety_4_levels),
+    x_min = pmin(as.numeric(group1), as.numeric(group2)),
+    x_max = pmax(as.numeric(group1), as.numeric(group2)),
+    label = case_when(
+      adj.p.value < 0.001 ~ "***",
+      adj.p.value < 0.01  ~ "**",
+      adj.p.value < 0.05  ~ "*"
+    )
+  ) %>%
+  arrange(x_min, x_max) %>%
+  mutate(
+    y_base = max(conf_int_data_anxiety_4_levels$conf.high),
+    layer = row_number(),
+    y = y_base + 0.2 + (layer - 1) * 0.2
+  )
+
+# ---- 6. Create plot ----
+anxiety_plot_4_levels <- ggplot(conf_int_data_anxiety_4_levels, aes(x = nature_type_4_levels, y = estimate)) +
+  geom_col(aes(fill = nature_type_4_levels), width = 0.7, show.legend = FALSE) +
+  geom_errorbar(aes(ymin = conf.low, ymax = conf.high), width = 0.2) +
+  scale_fill_manual(
+    values = c("Green Space" = "forestgreen",
+               "Inland Blue Space" = "#9bedff",
+               "Coastal Blue Space" = "#00008B",
+               "No visits" = "grey60")
+  ) +
+  labs(x = NULL, y = "Anxiety") +
+  theme_minimal(base_size = 14) +
+  theme(
+    axis.text.x = element_text(size = 12),
+    axis.ticks.x = element_blank()
+  ) +
+  # Significance lines
+  geom_segment(data = sig_annot_anxiety_4_levels,
+             aes(x = x_min, xend = x_max, y = y, yend = y),
+             inherit.aes = FALSE) +
+  # Significance labels centered
+  geom_text(data = sig_annot_anxiety_4_levels,
+          aes(x = (x_min + x_max)/2, y = y + 0.05, label = label),
+          inherit.aes = FALSE)
+
+# ---- 7. Display plot ----
+anxiety_plot_4_levels
+
+anova_conf_int_model_anxiety_4_levels <- anova(conf_int_model_anxiety_4_levels)
+anova_conf_int_model_anxiety_4_levels
+
+all_pairs_anxiety_4_levels <- pairs(emm_nature_type_anxiety_4_levels, adjust = "tukey") %>% 
+  tidy()
+all_pairs_anxiety_4_levels
+```
+
+Combine general wellbeing plots
+
+```{r}
+(life_sat_plot_4_levels | happy_plot_4_levels) /
+(lonely_plot_4_levels | worry_plot_4_levels | anxiety_plot_4_levels)
+```
+
+Combine life satisfaction and happiness plots
+
+```{r}
+life_sat_plot_4_levels + happy_plot_4_levels
+```
+
+Combine loneliness, worry and anxiety plots
+
+```{r}
+lonely_plot_4_levels + worry_plot_4_levels + anxiety_plot_4_levels
+```
+
+Regression model: Coastal Blue Space Activity type on mental health
+
+```{r}
+coastal_blue_space_data <- data_renamed %>%
+  filter(nature_type_4_levels == "Coastal Blue Space") %>%
+  select(mental_health, physical_health, eating_drinking, playing_with_children, walking, cycling_running, fishing, driving, horse_riding, shooting, sports, attraction, boating_swimming, wildlife)
+
+coastal_blue_space_data_clean <- coastal_blue_space_data %>%
+  drop_na()
+
+mental_health_model_coastal <- lm(
+  mental_health ~ eating_drinking + playing_with_children + walking +
+    cycling_running + fishing + driving + horse_riding + shooting +
+    sports + attraction + boating_swimming + wildlife,
+  data = coastal_blue_space_data_clean
+)
+
+robust_results_mental_health_model_coastal <- coeftest(
+  mental_health_model_coastal,
+  vcov = vcovHC(mental_health_model_coastal, type = "HC3")
+)
+
+robust_vcov_mental_health_model_coastal <- vcovHC(mental_health_model_coastal, type = "HC3")
+robust_coef_mental_health_model_coastal <- coeftest(mental_health_model_coastal, vcov = robust_vcov_mental_health_model_coastal)
+robust_ci_mental_health_model_coastal <- coefci(mental_health_model_coastal, vcov. = robust_vcov_mental_health_model_coastal)
+
+
+tidy(mental_health_model_coastal)
+
+glance(mental_health_model_coastal)
+
+robust_results_mental_health_model_coastal
+
+robust_ci_mental_health_model_coastal
+
+```
+
+Plot coastal blue space activity effects on mental health
+
+```{r}
+mental_health_effects_coastal <- data.frame(
+  term = rownames(robust_coef_mental_health_model_coastal),
+  estimate = robust_coef_mental_health_model_coastal[, "Estimate"],  # extract robust point estimates
+  conf.low = robust_ci_mental_health_model_coastal[, "2.5 %"],       # lower CI
+  conf.high = robust_ci_mental_health_model_coastal[, "97.5 %"]      # upper CI
+) %>%
+  filter(term != "(Intercept)") %>%
+  mutate(
+    term = fct_recode(term,
+    "Walking" = "walking",
+    "Watching Wildlife" = "wildlife",
+    "Cycling or Running" = "cycling_running",
+    "Eating or Drinking" = "eating_drinking",
+    "Fishing" = "fishing",
+    "Playing with Children" = "playing_with_children",
+    "Boating or Swimming" = "boating_swimming",
+    "Driving" = "driving",
+    "Visiting an Attraction" = "attraction",
+    "Sports" = "sports",
+    "Horse Riding" = "horse_riding",
+    "Shooting" = "shooting"
+  )) %>%
+  mutate(term = fct_reorder(term, estimate))
+  
+coastal_mh_activity_plot <- ggplot(mental_health_effects_coastal, aes(x = term, y = estimate)) +
+  geom_point(size = 3, color = "dodgerblue") +
+  geom_errorbar(aes(ymin = conf.low, ymax = conf.high), width = 0.2, color = "dodgerblue") +
+  geom_hline(yintercept = 0, linetype = "dashed", color = "gray50") +
+  coord_flip() +
+  labs(
+    x = "Activity",
+    y = "Estimated Effect on Mental Health (95% CI)"
+  ) +
+  theme_minimal(base_size = 13)
+
+coastal_mh_activity_plot
+
+```
+
+Check model
+
+```{r}
+check_model(mental_health_model_coastal)
+check_normality(mental_health_model_coastal)
+check_heteroscedasticity(mental_health_model_coastal)
+check_collinearity(mental_health_model_coastal)
+check_outliers(mental_health_model_coastal)
+```
+
+Regression model: Coastal Blue Space Activity type on physical health
+
+```{r}
+coastal_blue_space_data <- data_renamed %>%
+  filter(nature_type_4_levels == "Coastal Blue Space") %>%
+  select(mental_health, physical_health, eating_drinking, playing_with_children, walking, cycling_running, fishing, driving, horse_riding, shooting, sports, attraction, boating_swimming, wildlife)
+
+coastal_blue_space_data_clean <- coastal_blue_space_data %>%
+  drop_na()
+
+physical_health_model_coastal <- lm(
+  physical_health ~ eating_drinking + playing_with_children + walking +
+    cycling_running + fishing + driving + horse_riding + shooting +
+    sports + attraction + boating_swimming + wildlife,
+  data = coastal_blue_space_data_clean
+)
+
+
+robust_results_physical_health_model_coastal <- coeftest(
+  physical_health_model_coastal,
+  vcov = vcovHC(physical_health_model_coastal, type = "HC3")
+)
+
+robust_vcov_physical_health_model_coastal <- vcovHC(physical_health_model_coastal, type = "HC3")
+robust_coef_physical_health_model_coastal <- coeftest(physical_health_model_coastal, vcov = robust_vcov_physical_health_model_coastal)
+robust_ci_physical_health_model_coastal <- coefci(physical_health_model_coastal, vcov. = robust_vcov_physical_health_model_coastal)
+
+
+tidy(physical_health_model_coastal)
+
+glance(physical_health_model_coastal)
+
+robust_results_physical_health_model_coastal
+
+robust_ci_physical_health_model_coastal
+
+```
+
+Plot coastal blue space activity effects on physical health
+
+```{r}
+physical_health_effects_coastal <- data.frame(
+  term = rownames(robust_coef_physical_health_model_coastal),
+  estimate = robust_coef_physical_health_model_coastal[, "Estimate"],  # extract robust point estimates
+  conf.low = robust_ci_physical_health_model_coastal[, "2.5 %"],       # lower CI
+  conf.high = robust_ci_physical_health_model_coastal[, "97.5 %"]      # upper CI
+) %>%
+  filter(term != "(Intercept)") %>%
+  mutate(
+    term = fct_recode(term,
+    "Walking" = "walking",
+    "Watching Wildlife" = "wildlife",
+    "Cycling or Running" = "cycling_running",
+    "Eating or Drinking" = "eating_drinking",
+    "Fishing" = "fishing",
+    "Playing with Children" = "playing_with_children",
+    "Boating or Swimming" = "boating_swimming",
+    "Driving" = "driving",
+    "Visiting an Attraction" = "attraction",
+    "Sports" = "sports",
+    "Horse Riding" = "horse_riding",
+    "Shooting" = "shooting"
+  )) %>%
+  mutate(term = fct_reorder(term, estimate))
+  
+coastal_ph_activity_plot <- ggplot(physical_health_effects_coastal, aes(x = term, y = estimate)) +
+  geom_point(size = 3, color = "dodgerblue") +
+  geom_errorbar(aes(ymin = conf.low, ymax = conf.high), width = 0.2, color = "dodgerblue") +
+  geom_hline(yintercept = 0, linetype = "dashed", color = "gray50") +
+  coord_flip() +
+  labs(
+    x = "Activity",
+    y = "Estimated Effect on Physical Health (95% CI)"
+  ) +
+  theme_minimal(base_size = 13)
+
+coastal_ph_activity_plot
+
+```
+
+Check model
+
+```{r}
+check_model(physical_health_model_coastal) 
+check_normality(physical_health_model_coastal) 
+check_heteroscedasticity(physical_health_model_coastal) 
+check_collinearity(physical_health_model_coastal) 
+check_outliers(physical_health_model_coastal)
+```
+
+Coastal blue space combined plot
+
+```{r}
+coastal_mh_activity_plot + coastal_ph_activity_plot
+```
+
+Counts of nature interactions
+
+```{r}
+data_renamed %>%
+  count(nature_type, name = "n") %>%
+  arrange(desc(n))
+
+data_renamed %>%
+  count(visits_14days, name = "n")
+
+data_renamed %>%
+  summarise(
+    n_visits_14days = sum(!is.na(visits_14days)),
+    n_nature_type   = sum(!is.na(nature_type)),
+    n_both          = sum(!is.na(visits_14days) & !is.na(nature_type))
+  )
+```
